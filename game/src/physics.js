@@ -6,7 +6,7 @@ export function createBall() {
   return {
     x: PITCH.centerX, y: PITCH.centerY, vx: 0, vy: 0, radius: 11,
     owner: null, lastTouch: 0, intended: null, captureCooldown: 0,
-    spin: 0, trail: [],
+    spin: 0, trail: [], curl: 0, // Magnus bend on placed shots (px/s² sideways)
   };
 }
 
@@ -54,13 +54,24 @@ export function stepBall(state, dt, events) {
     }
     return null;
   }
+  // Magnus effect: a curled shot bends sideways, strongest just after
+  // the strike and fading as the spin bleeds off.
+  const spd = Math.hypot(ball.vx, ball.vy);
+  if (ball.curl && spd > 60) {
+    ball.vx += (-ball.vy / spd) * ball.curl * dt;
+    ball.vy += (ball.vx / spd) * ball.curl * dt;
+    ball.curl *= Math.pow(0.35, dt);
+    if (Math.abs(ball.curl) < 6) ball.curl = 0;
+  }
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
   const friction = Math.pow(0.42, dt); // rolling resistance
   ball.vx *= friction; ball.vy *= friction;
   ball.spin += Math.hypot(ball.vx, ball.vy) * dt * 0.05;
   ball.trail.push({ x: ball.x, y: ball.y });
-  if (ball.trail.length > 14) ball.trail.shift();
+  // Power shots leave a longer streak for the renderer to glow.
+  const trailCap = Math.hypot(ball.vx, ball.vy) > 620 ? 24 : 14;
+  while (ball.trail.length > trailCap) ball.trail.shift();
 
   // Goal posts and crossbar ends.
   const posts = [
@@ -115,6 +126,7 @@ export function giveBallTo(state, player) {
   state.ball.owner = player;
   state.ball.lastTouch = player.team;
   state.ball.intended = null;
+  state.ball.curl = 0;
   state.ball.vx = 0; state.ball.vy = 0;
   state.ball.captureCooldown = 0.25;
   if (player.team === 0 && player.role !== 'GK') state.selectedId = player.id;
@@ -139,16 +151,26 @@ export function resolveBallContacts(state, difficulty, events) {
   for (const keeper of state.players.filter((p) => p.role === 'GK')) {
     const d = Math.hypot(ball.x - keeper.x, ball.y - keeper.y);
     const movingAtGoal = keeper.team === 0 ? ball.vx < -160 : ball.vx > 160;
-    if (movingAtGoal && d < difficulty.keeper + 14) {
-      const reach = difficulty.keeper + (speed > 760 ? -15 : 5);
+    if (movingAtGoal && d < difficulty.keeper + 30) {
+      // A full-stretch dive (set by the keeper AI reading the shot)
+      // extends the reach; a rocket still beats all but perfect reads.
+      const diving = keeper.dive > 0;
+      const reach = difficulty.keeper + (diving ? 10 : 5) - (speed > 820 ? 14 : 0);
       if (d < reach) {
-        // Parry it wide, away from the goal mouth.
-        ball.vx = (keeper.team === 0 ? 1 : -1) * (240 + Math.random() * 160);
-        ball.vy = (ball.y < PITCH.centerY ? -1 : 1) * (220 + Math.random() * 180);
-        ball.lastTouch = keeper.team;
-        ball.captureCooldown = 0.35;
         keeper.celebrate = 0.6;
         events.save(keeper.team);
+        // Placed shots the keeper gets two hands behind are caught;
+        // anything at full stretch is parried around the post.
+        if (!diving && speed < 680 && d < reach * 0.62) {
+          giveBallTo(state, keeper);
+          return;
+        }
+        const side = ball.y < keeper.y ? -1 : 1;
+        ball.vx = (keeper.team === 0 ? 1 : -1) * (170 + Math.random() * 130);
+        ball.vy = side * (300 + Math.random() * 170);
+        ball.curl = 0;
+        ball.lastTouch = keeper.team;
+        ball.captureCooldown = 0.35;
         return;
       }
     }
@@ -156,10 +178,12 @@ export function resolveBallContacts(state, difficulty, events) {
   }
 
   if (speed > 620) return; // too hot to control cleanly
-  const catcher = nearestPlayer(state.players, ball, (p) => p.role !== 'GK');
+  const catcher = nearestPlayer(state.players, ball,
+    (p) => p.role !== 'GK' && p.sinBin <= 0);
   if (!catcher) return;
   const d = Math.hypot(ball.x - catcher.x, ball.y - catcher.y);
-  const radius = ball.intended === catcher ? 34 : 23;
+  // A runner meeting a through ball in stride controls it from further out.
+  const radius = ball.intended === catcher ? 38 : 23;
   if (d < radius) {
     const intercepted = ball.intended && ball.intended.team !== catcher.team;
     giveBallTo(state, catcher);

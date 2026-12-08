@@ -4,10 +4,13 @@ export function createInput(canvas, onAction) {
   const mouse = { x: 640, y: 420, down: false };
   const prevent = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab']);
   const actionFor = {
-    KeyJ: 'pass', KeyK: 'shootStart', Space: 'shootStart',
+    KeyJ: 'pass', KeyI: 'through', KeyU: 'through',
+    KeyK: 'shootStart', Space: 'shootStart',
     KeyL: 'switch', Tab: 'switch', KeyP: 'pause', Escape: 'pause',
     KeyM: 'mute', Enter: 'confirm', Digit1: 'difficulty1',
     Digit2: 'difficulty2', Digit3: 'difficulty3', KeyR: 'restart',
+    KeyC: 'cup', KeyS: 'single', KeyH: 'help',
+    ArrowUp: 'navUp', ArrowDown: 'navDown',
   };
   window.addEventListener('keydown', (event) => {
     if (prevent.has(event.code)) event.preventDefault();

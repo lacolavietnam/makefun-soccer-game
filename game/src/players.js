@@ -13,6 +13,8 @@ export function createSquads() {
         vx: 0, vy: 0, facing: team === 0 ? 0 : Math.PI,
         runPhase: Math.random() * Math.PI * 2, speedNow: 0,
         tackleCooldown: 0, decisionTimer: 0, celebrate: 0,
+        dive: 0, diveDir: 0, // goalkeeper dive animation / extended reach
+        yellows: 0, cardTimer: 0, sinBin: 0, // fouls: card flash + sin-bin
       });
     });
   }
@@ -23,7 +25,8 @@ export function resetForKickoff(state, kickoffTeam) {
   for (const p of state.players) {
     p.x = p.homeX; p.y = p.homeY; p.vx = 0; p.vy = 0; p.speedNow = 0;
     p.facing = p.team === 0 ? 0 : Math.PI;
-    p.celebrate = 0;
+    p.celebrate = 0; p.dive = 0; p.cardTimer = 0;
+    // Yellows and sin-bin time carry over a kick-off, like a real match.
   }
   // The defending team must retreat from the centre circle at kick-off.
   for (const p of state.players) {
@@ -40,7 +43,7 @@ export function resetForKickoff(state, kickoffTeam) {
   state.ball.x = PITCH.centerX; state.ball.y = PITCH.centerY;
   state.ball.vx = 0; state.ball.vy = 0;
   state.ball.owner = taker; state.ball.lastTouch = kickoffTeam;
-  state.ball.captureCooldown = 0; state.ball.intended = null;
+  state.ball.captureCooldown = 0; state.ball.intended = null; state.ball.curl = 0;
   if (kickoffTeam === 0) state.selectedId = taker.id;
   else state.selectedId = state.players.find((p) => p.team === 0 && p.role === 'MID').id;
 }
@@ -59,6 +62,7 @@ export function separatePlayers(players, ballOwner = null) {
   for (let i = 0; i < players.length; i++) {
     for (let j = i + 1; j < players.length; j++) {
       const a = players[i]; const b = players[j];
+      if (a.sinBin > 0 || b.sinBin > 0) continue; // sin-binned: off the pitch
       const dx = b.x - a.x; const dy = b.y - a.y;
       const d = Math.hypot(dx, dy);
       const min = 30;
